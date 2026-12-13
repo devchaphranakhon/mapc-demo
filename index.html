@@ -43,6 +43,13 @@ a{color:#732d24}
 #status{font-weight:700}
 [hidden]{display:none}
 @media(max-width:740px){main{grid-template-columns:1fr;padding:12px;gap:12px}section{padding:14px}.map-panel{grid-row:1}#map{height:38vh;min-height:245px}}
+.map-pin-shape{display:block;width:23px;height:23px;transform:rotate(-45deg);border:2px solid #fff;border-radius:50% 50% 50% 0;box-shadow:-2px 2px 5px #24201d5c;position:relative}
+.map-pin-shape::after{content:"";position:absolute;inset:6px;border-radius:50%;background:#fff}
+.leaflet-bottom .leaflet-control-zoom{margin-bottom:27px;border:0;border-radius:10px;overflow:hidden;box-shadow:0 2px 12px #25202042}
+.leaflet-touch .leaflet-control-zoom a{width:38px;height:38px;line-height:38px}
+.basic-map .pin{border-radius:50% 50% 50% 0;transform:translate(-50%,-88%) rotate(-45deg)}
+.basic-map .pin::after{content:"";position:absolute;inset:4px;border-radius:50%;background:#fff}
+.basic-map nav{top:auto;left:auto;right:8px;bottom:27px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
@@ -52,7 +59,7 @@ a{color:#732d24}
 <section aria-labelledby="check-title">
 <h2 id="check-title">เลือกทำเลใหม่</h2>
 <p>แตะแผนที่หรือกรอกพิกัด แล้วตรวจระยะทางขับรถถึงสาขาเดิม</p>
-<p id="source" class="note" role="status">ข้อมูลทดสอบจาก Firebase · 10 สาขา · รุ่นทดสอบแผนที่ 06</p>
+<p id="source" class="note" role="status">ข้อมูลทดสอบจาก Firebase · 10 สาขา · รุ่นทดสอบแผนที่ 07</p>
 <div class="actions">
 <button id="download" type="button" class="secondary">ดาวน์โหลด JSON</button>
 </div>
@@ -77,7 +84,7 @@ a{color:#732d24}
 <div id="map" aria-label="แผนที่สำหรับเลือกทำเล"></div>
 <div class="legend">
 <span><i class="dot" style="--color:#1765bd"></i>ทำเลใหม่</span>
-<span><i class="dot" style="--color:#bd2828"></i>ใกล้ที่สุด</span>
+<span><i class="dot" style="--color:#bd2828"></i>ใกล้ที่สุด ≤ 5 กม.</span>
 <span><i class="dot" style="--color:#efb51a"></i>สาขาอื่น ≤ 5 กม.</span>
 <span><i class="dot" style="--color:#19814f"></i>สาขาอื่น &gt; 5 กม.</span>
 <span><i class="dot" style="--color:#717785"></i>ยังไม่ทราบระยะทาง</span>
@@ -106,7 +113,7 @@ function classify(branches, distances) {
   }).sort((a, b) => (a.meters ?? Infinity) - (b.meters ?? Infinity));
   return rows.map((row, index) => ({
     ...row,
-    kind: row.meters === null ? 'unknown' : index === 0 ? 'nearest' : row.meters <= limit ? 'within' : 'outside'
+    kind: row.meters === null ? 'unknown' : row.meters > limit ? 'outside' : index === 0 ? 'nearest' : 'within'
   }));
 }
 
@@ -175,15 +182,15 @@ function renderMarkers(rows, origin, fit = false) {
   if (!map) return;
   markers.clearLayers();
   for (const row of [...rows].reverse()) {
-    const marker = L.circleMarker([row.lat, row.lng], {radius:9,color:'white',weight:2,fillColor:colors[row.kind],fillOpacity:1});
+    const marker = L.marker([row.lat, row.lng], {icon:pinIcon(row.kind),title:row.name});
     const label = document.createElement('span');
     label.textContent = `${row.name} · ${distanceLabel(row.meters)}`;
     marker.bindPopup(label).addTo(markers);
   }
   if (!origin || !pin) return;
-  pin.bringToFront();
+  pin.setZIndexOffset(1000);
   if (fit) {
-    const nearby = rows.filter(row => row.kind === 'nearest' || row.kind === 'within');
+    const nearby = rows.filter(row => row === rows[0] && row.meters !== null || row.kind === 'within');
     map.fitBounds([[origin.lat, origin.lng], ...nearby.map(row => [row.lat, row.lng])], {padding:[35,35],maxZoom:15});
   }
 }
@@ -206,9 +213,9 @@ function showPin(point, center) {
     return;
   }
   if (!map) return;
-  if (!pin) pin = L.circleMarker([point.lat, point.lng], {radius:10,color:'white',weight:3,fillColor:colors.site,fillOpacity:1}).bindPopup('ทำเลใหม่').addTo(map);
+  if (!pin) pin = L.marker([point.lat, point.lng], {icon:pinIcon('site'),title:'ทำเลใหม่',zIndexOffset:1000}).bindPopup('ทำเลใหม่').addTo(map);
   else pin.setLatLng([point.lat, point.lng]);
-  pin.bringToFront();
+  pin.setZIndexOffset(1000);
   if (center) map.setView([point.lat, point.lng], 14);
 }
 
@@ -219,8 +226,16 @@ function selectPoint(point, center = false) {
   showPin(point, center);
 }
 
+function pinIcon(kind) {
+  const shape = document.createElement('span');
+  shape.className = 'map-pin-shape';
+  shape.style.background = colors[kind];
+  return L.divIcon({className:'map-pin', html:shape, iconSize:[24,30], iconAnchor:[12,28], popupAnchor:[0,-24]});
+}
+
 function initializeMap() {
-  map = L.map('map').setView([14.308,100.63], 13);
+  map = L.map('map', {zoomControl:false}).setView([14.308,100.63], 13);
+  L.control.zoom({position:'bottomright',zoomInTitle:'ซูมเข้า',zoomOutTitle:'ซูมออก'}).addTo(map);
   L.tileLayer(esriTiles, {maxZoom:19, attribution:esriCredit}).addTo(map);
   markers = L.layerGroup().addTo(map);
   renderMarkers(classify(branches, []));
@@ -355,12 +370,12 @@ $('form').onsubmit = async event => {
     if (controller !== request) return;
     const rows = classify(selectedBranches, distances);
     const summary = summarize(rows);
-    const nearest = rows.find(row => row.kind === 'nearest');
+    const nearest = rows.find(row => row.meters !== null);
     const nearestLabel = rows.some(row => row.meters === null) ? 'ใกล้ที่สุดจากสาขาที่คำนวณได้' : 'ใกล้ที่สุด';
     $('status').textContent = summary;
     $('results').replaceChildren(...rows.map(row => {
       const item = document.createElement('li');
-      item.textContent = `${row.name} · ${distanceLabel(row.meters)}${row.kind === 'nearest' ? ` · ${nearestLabel}` : ''}`;
+      item.textContent = `${row.name} · ${distanceLabel(row.meters)}${row === nearest ? ` · ${nearestLabel}` : ''}`;
       if (row.meters !== null) {
         const link = document.createElement('a');
         link.href = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(coordinate(origin))}&destination=${encodeURIComponent(coordinate(row))}&travelmode=driving`;
