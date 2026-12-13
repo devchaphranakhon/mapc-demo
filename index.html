@@ -52,7 +52,7 @@ a{color:#732d24}
 <section aria-labelledby="check-title">
 <h2 id="check-title">เลือกทำเลใหม่</h2>
 <p>แตะแผนที่หรือกรอกพิกัด แล้วตรวจระยะทางขับรถถึงสาขาเดิม</p>
-<p id="source" class="note" role="status">ข้อมูลทดสอบจาก Firebase · 10 สาขา · รุ่นทดสอบแผนที่ 05</p>
+<p id="source" class="note" role="status">ข้อมูลทดสอบจาก Firebase · 10 สาขา · รุ่นทดสอบแผนที่ 06</p>
 <div class="actions">
 <button id="download" type="button" class="secondary">ดาวน์โหลด JSON</button>
 </div>
@@ -120,9 +120,7 @@ function summarize(rows) {
 
 const $ = id => document.getElementById(id);
 const colors = { site:'#1765bd', nearest:'#bd2828', within:'#efb51a', outside:'#19814f', unknown:'#717785' };
-const cartoTiles = 'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
 const esriTiles = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
-const cartoCredit = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
 const esriCredit = 'Tiles &copy; Esri and its data providers';
 const distanceLabel = meters => meters === null ? 'ยังไม่ทราบระยะทาง' : `${(meters / 1000).toLocaleString('th-TH', {maximumFractionDigits: 3})} กม.`;
 const coordinate = ({lat, lng}) => `${lat},${lng}`;
@@ -223,12 +221,7 @@ function selectPoint(point, center = false) {
 
 function initializeMap() {
   map = L.map('map').setView([14.308,100.63], 13);
-  const layer = L.tileLayer(cartoTiles, {maxZoom:19, attribution:cartoCredit});
-  layer.once('tileerror', () => {
-    map.removeLayer(layer);
-    L.tileLayer(esriTiles, {maxZoom:19, attribution:esriCredit}).addTo(map);
-  });
-  layer.addTo(map);
+  L.tileLayer(esriTiles, {maxZoom:19, attribution:esriCredit}).addTo(map);
   markers = L.layerGroup().addTo(map);
   renderMarkers(classify(branches, []));
   map.on('click', event => selectPoint(event.latlng));
@@ -266,14 +259,10 @@ function initializeBasicMap() {
         img.alt = ''; img.referrerPolicy = 'no-referrer';
         img.style.left = `${x * 256 - left}px`;
         img.style.top = `${y * 256 - top}px`;
-        img.src = Ltile(cartoTiles, zoom, column, y);
+        img.src = Ltile(esriTiles, zoom, column, y);
         img.onerror = () => {
-          img.onerror = () => {
-            message.textContent = 'บางส่วนของแผนที่โหลดไม่ได้ คุณยังเลือกพิกัดได้';
-            message.hidden = false;
-          };
-          credits.innerHTML = `${cartoCredit} · ${esriCredit}`;
-          img.src = Ltile(esriTiles, zoom, column, y);
+          message.textContent = 'บางส่วนของแผนที่โหลดไม่ได้ คุณยังเลือกพิกัดได้';
+          message.hidden = false;
         };
         content.append(img);
       }
@@ -309,7 +298,7 @@ function initializeBasicMap() {
     }
     const credits = document.createElement('small');
     credits.className = 'credits';
-    credits.innerHTML = cartoCredit;
+    credits.innerHTML = esriCredit;
     content.append(nav, credits, message);
     panel.replaceChildren(content);
     panel.onclick = event => {
