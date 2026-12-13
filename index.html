@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ตรวจทำเลแฟรนไชส์ | ชาพระนคร</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'">
+<style>
+:root{font-family:system-ui,sans-serif;color:#30251f;background:#f7f1e8}
+*{box-sizing:border-box}
+body{margin:0}
+header{padding:28px max(20px,calc((100vw - 1180px)/2));background:#6e251d;color:#fff6e6}
+header p{margin:0;font-weight:700;color:#e8c89d}
+h1{margin:6px 0 0;font-size:clamp(25px,4vw,39px)}
+main{display:grid;grid-template-columns:minmax(300px,370px) 1fr;gap:18px;max-width:1220px;margin:auto;padding:20px}
+section{background:#fffdf8;border:1px solid #e6d9c9;border-radius:18px;padding:20px;min-width:0}
+h2{font-size:19px;margin:0 0 8px}
+p{line-height:1.55;margin:8px 0}
+.note{color:#695951;font-size:14px}
+label{display:grid;gap:5px;font-weight:600}
+.coordinates{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+input,button,textarea{font:inherit}
+input,textarea{width:100%;border:1px solid #baa99b;border-radius:9px;padding:9px;background:white}
+button{cursor:pointer;border:0;border-radius:9px;padding:10px 14px;font-weight:700;background:#802d23;color:white}
+button:disabled{opacity:.55;cursor:default}
+button.secondary{background:#f2e4d2;color:#5a2b25}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#map{height:clamp(300px,60vh,680px);border-radius:12px;background:#eae4d9}
+.basic-map{position:relative;overflow:hidden;isolation:isolate;cursor:crosshair}
+.basic-map img{position:absolute;width:256px;height:256px;max-width:none;pointer-events:none}
+.basic-map .pin{position:absolute;border:2px solid white;border-radius:50%;width:19px;height:19px;padding:0;transform:translate(-50%,-50%);box-shadow:0 1px 4px #2228}
+.basic-map nav,.basic-map .credits,.basic-map .map-message{position:absolute;z-index:1;background:#fffdf8;padding:5px}
+.basic-map nav{top:8px;left:8px;display:flex;gap:4px}
+.basic-map nav button{padding:3px 9px}
+.basic-map .credits{bottom:0;right:0;font-size:11px}
+.basic-map .map-message{bottom:16px;left:8px;max-width:85%;font-size:13px}
+.legend{display:flex;gap:8px 15px;flex-wrap:wrap;margin-top:12px;font-size:14px}
+.dot{display:inline-block;background:var(--color);border-radius:50%;width:12px;height:12px;margin-right:5px;vertical-align:middle}
+ol{padding-left:22px}
+li{margin:9px 0}
+a{color:#732d24}
+#status{font-weight:700}
+[hidden]{display:none}
+@media(max-width:740px){main{grid-template-columns:1fr;padding:12px;gap:12px}section{padding:14px}.map-panel{grid-row:1}#map{height:38vh;min-height:245px}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+<header><p>ชาพระนคร</p><h1>ตรวจทำเลแฟรนไชส์</h1></header>
+<main>
+<section aria-labelledby="check-title">
+<h2 id="check-title">เลือกทำเลใหม่</h2>
+<p>แตะแผนที่หรือกรอกพิกัด แล้วตรวจระยะทางขับรถถึงสาขาเดิม</p>
+<p id="source" class="note" role="status">ข้อมูลทดสอบจาก Firebase · 10 สาขา · รุ่นทดสอบแผนที่ 05</p>
+<div class="actions">
+<button id="download" type="button" class="secondary">ดาวน์โหลด JSON</button>
+</div>
+<label class="note">เปิดไฟล์ข้อมูลสาขาที่บันทึกไว้<input id="import" type="file" accept=".json,application/json"></label>
+<p class="note">เมื่อกดตรวจสอบ ระบบจะส่งพิกัดไปยังบริการเส้นทาง OSRM</p>
+<form id="form">
+<div class="coordinates">
+<label>ละติจูด<input id="lat" type="number" step="any" min="-85" max="85" required></label>
+<label>ลองจิจูด<input id="lng" type="number" step="any" min="-180" max="180" required></label>
+</div>
+<div class="actions"><button id="check">ตรวจสอบทำเล</button><button id="example" type="button" class="secondary">เลือกพิกัดตัวอย่าง</button></div>
+</form>
+<p id="status" role="status"></p>
+<ol id="results" hidden></ol>
+<button id="copy" type="button" hidden>คัดลอกพิกัดและผลตรวจ</button>
+<p id="feedback" role="status"></p>
+<textarea id="manual" aria-label="ข้อความผลตรวจสำหรับคัดลอก" rows="7" readonly hidden></textarea>
+<p class="note">ผลตรวจเบื้องต้น การอนุมัติทำเลขึ้นอยู่กับทีมแฟรนไชส์</p>
+</section>
+<section class="map-panel" aria-labelledby="map-title">
+<h2 id="map-title">แผนที่สาขา</h2>
+<div id="map" aria-label="แผนที่สำหรับเลือกทำเล"></div>
+<div class="legend">
+<span><i class="dot" style="--color:#1765bd"></i>ทำเลใหม่</span>
+<span><i class="dot" style="--color:#bd2828"></i>ใกล้ที่สุด</span>
+<span><i class="dot" style="--color:#efb51a"></i>สาขาอื่น ≤ 5 กม.</span>
+<span><i class="dot" style="--color:#19814f"></i>สาขาอื่น &gt; 5 กม.</span>
+<span><i class="dot" style="--color:#717785"></i>ยังไม่ทราบระยะทาง</span>
+</div>
+</section>
+</main>
+<script>
+let branches = [
+  ['โลตัส PMT โรจนะ อยุธยา', 14.3014384, 100.6329142],
+  ['สินทิวา โรจนะ', 14.309536, 100.6375752],
+  ['TM Land Hotel', 14.3207702, 100.6302894],
+  ['โลตัสบ้านกรด อยุธยา', 14.316303, 100.6091562],
+  ['ตลาด นราวดีมาร์เก็ตเพลส', 14.317291, 100.6272095],
+  ['สาขาเทศบาลบ้านสร้าง', 14.292843, 100.6625992],
+  ['สามบัณฑิต', 14.3508701, 100.698908],
+  ['โลตัสโกเฟรช อุทัย', 14.3618217, 100.6678597],
+  ['ม.ราชมงคลวาสุกรี', 14.36096, 100.5648512],
+  ['ท่าเรือ จ.อยุธยา', 14.5664418, 100.7251903]
+].map(([name, lat, lng]) => ({name, lat, lng}));
+const limit = 5000;
+
+function classify(branches, distances) {
+  const rows = branches.map((branch, index) => {
+    const distance = distances[index];
+    return {...branch, meters: Number.isFinite(distance) && distance >= 0 ? distance : null};
+  }).sort((a, b) => (a.meters ?? Infinity) - (b.meters ?? Infinity));
+  return rows.map((row, index) => ({
+    ...row,
+    kind: row.meters === null ? 'unknown' : index === 0 ? 'nearest' : row.meters <= limit ? 'within' : 'outside'
+  }));
+}
+
+function summarize(rows) {
+  const count = rows.filter(row => row.meters !== null && row.meters <= limit).length;
+  const unknown = rows.filter(row => row.meters === null).length;
+  if (count) return `พบ ${count} สาขาในระยะ 5 กม.${unknown ? ` · ยังไม่ทราบระยะอีก ${unknown} สาขา` : ''}`;
+  if (unknown) return `ยังสรุปเกณฑ์ 5 กม. ไม่ได้ · ยังไม่ทราบระยะ ${unknown} สาขา`;
+  return 'ไม่พบสาขาในระยะ 5 กม.';
+}
+
+const $ = id => document.getElementById(id);
+const colors = { site:'#1765bd', nearest:'#bd2828', within:'#efb51a', outside:'#19814f', unknown:'#717785' };
+const cartoTiles = 'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
+const esriTiles = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+const cartoCredit = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+const esriCredit = 'Tiles &copy; Esri and its data providers';
+const distanceLabel = meters => meters === null ? 'ยังไม่ทราบระยะทาง' : `${(meters / 1000).toLocaleString('th-TH', {maximumFractionDigits: 3})} กม.`;
+const coordinate = ({lat, lng}) => `${lat},${lng}`;
+const locationLink = point => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(coordinate(point));
+let map, markers, pin, controller, copiedText, basicMap;
+let snapshot = {version:1, fetchedAt:'2026-12-13', branches};
+
+function validBranch(row) {
+  return row && typeof row.name === 'string' && row.name.trim() &&
+    Number.isFinite(row.lat) && Math.abs(row.lat) <= 85 &&
+    Number.isFinite(row.lng) && Math.abs(row.lng) <= 180;
+}
+
+function useSnapshot(data, label) {
+  if (data?.version !== 1 || !Array.isArray(data.branches) || !data.branches.length ||
+      !data.branches.every(validBranch)) throw new Error('Invalid branch data');
+  branches = data.branches.map(({name, lat, lng}) => ({name, lat, lng}));
+  snapshot = {version:1, fetchedAt:data.fetchedAt, branches};
+  $('source').textContent = `${label} · ${branches.length} สาขาที่เปิดอยู่และมีพิกัด`;
+  $('download').hidden = false;
+  clearResults();
+}
+
+$('download').onclick = () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot, null, 2)], {type:'application/json'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'chaphranakhon-branches.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+$('import').onchange = async () => {
+  const file = $('import').files[0];
+  if (!file) return;
+  try {
+    useSnapshot(JSON.parse(await file.text()), 'ข้อมูลจากไฟล์บนเครื่อง');
+  } catch {
+    $('source').textContent = 'เปิดไฟล์ข้อมูลสาขาไม่ได้ · ใช้ข้อมูลที่โหลดไว้ก่อนหน้า';
+  } finally {
+    $('import').value = '';
+  }
+};
+
+function renderMarkers(rows, origin, fit = false) {
+  if (basicMap) {
+    basicMap.rows = rows;
+    if (fit && origin) basicMap.center = origin;
+    basicMap.draw();
+    return;
+  }
+  if (!map) return;
+  markers.clearLayers();
+  for (const row of [...rows].reverse()) {
+    const marker = L.circleMarker([row.lat, row.lng], {radius:9,color:'white',weight:2,fillColor:colors[row.kind],fillOpacity:1});
+    const label = document.createElement('span');
+    label.textContent = `${row.name} · ${distanceLabel(row.meters)}`;
+    marker.bindPopup(label).addTo(markers);
+  }
+  if (!origin || !pin) return;
+  pin.bringToFront();
+  if (fit) {
+    const nearby = rows.filter(row => row.kind === 'nearest' || row.kind === 'within');
+    map.fitBounds([[origin.lat, origin.lng], ...nearby.map(row => [row.lat, row.lng])], {padding:[35,35],maxZoom:15});
+  }
+}
+
+function clearResults() {
+  controller?.abort();
+  controller = null;
+  $('results').hidden = $('copy').hidden = $('manual').hidden = true;
+  $('check').disabled = false;
+  $('status').textContent = $('feedback').textContent = '';
+  copiedText = '';
+  renderMarkers(classify(branches, []));
+}
+
+function showPin(point, center) {
+  if (basicMap) {
+    basicMap.point = point;
+    if (center) basicMap.center = point;
+    basicMap.draw();
+    return;
+  }
+  if (!map) return;
+  if (!pin) pin = L.circleMarker([point.lat, point.lng], {radius:10,color:'white',weight:3,fillColor:colors.site,fillOpacity:1}).bindPopup('ทำเลใหม่').addTo(map);
+  else pin.setLatLng([point.lat, point.lng]);
+  pin.bringToFront();
+  if (center) map.setView([point.lat, point.lng], 14);
+}
+
+function selectPoint(point, center = false) {
+  clearResults();
+  $('lat').value = point.lat.toFixed(6);
+  $('lng').value = point.lng.toFixed(6);
+  showPin(point, center);
+}
+
+function initializeMap() {
+  map = L.map('map').setView([14.308,100.63], 13);
+  const layer = L.tileLayer(cartoTiles, {maxZoom:19, attribution:cartoCredit});
+  layer.once('tileerror', () => {
+    map.removeLayer(layer);
+    L.tileLayer(esriTiles, {maxZoom:19, attribution:esriCredit}).addTo(map);
+  });
+  layer.addTo(map);
+  markers = L.layerGroup().addTo(map);
+  renderMarkers(classify(branches, []));
+  map.on('click', event => selectPoint(event.latlng));
+}
+
+function initializeBasicMap() {
+  const panel = $('map');
+  panel.classList.add('basic-map');
+  basicMap = {center:{lat:14.308,lng:100.63},zoom:13,rows:classify(branches, []),point:null,draw};
+
+  function Ltile(template, z, x, y) {
+    return template.replace('{z}',z).replace('{x}',x).replace('{y}',y);
+  }
+
+  function project(point, size) {
+    const lat = Math.max(-85, Math.min(85, point.lat)) * Math.PI / 180;
+    return {x:(point.lng + 180) / 360 * size, y:(1 - Math.asinh(Math.tan(lat)) / Math.PI) / 2 * size};
+  }
+
+  function draw() {
+    const {center, zoom, rows, point} = basicMap;
+    const count = 2 ** zoom;
+    const size = 256 * count;
+    const mid = project(center, size);
+    const left = mid.x - panel.clientWidth / 2;
+    const top = mid.y - panel.clientHeight / 2;
+    const content = document.createDocumentFragment();
+    const message = document.createElement('div');
+    message.className = 'map-message';
+    message.hidden = true;
+    for (let y = Math.max(0,Math.floor(top / 256)); y < Math.min(count,Math.ceil((top + panel.clientHeight) / 256)); y++) {
+      for (let x = Math.floor(left / 256); x < Math.ceil((left + panel.clientWidth) / 256); x++) {
+        const column = ((x % count) + count) % count;
+        const img = document.createElement('img');
+        img.alt = ''; img.referrerPolicy = 'no-referrer';
+        img.style.left = `${x * 256 - left}px`;
+        img.style.top = `${y * 256 - top}px`;
+        img.src = Ltile(cartoTiles, zoom, column, y);
+        img.onerror = () => {
+          img.onerror = () => {
+            message.textContent = 'บางส่วนของแผนที่โหลดไม่ได้ คุณยังเลือกพิกัดได้';
+            message.hidden = false;
+          };
+          credits.innerHTML = `${cartoCredit} · ${esriCredit}`;
+          img.src = Ltile(esriTiles, zoom, column, y);
+        };
+        content.append(img);
+      }
+    }
+    for (const row of point ? [...rows, {...point,name:'ทำเลใหม่',kind:'site'}] : rows) {
+      const position = project(row, size);
+      const marker = document.createElement('button');
+      marker.type = 'button';
+      marker.className = 'pin';
+      marker.style.left = `${position.x - left}px`;
+      marker.style.top = `${position.y - top}px`;
+      marker.style.background = colors[row.kind];
+      marker.title = row.kind === 'site' ? row.name : `${row.name} · ${distanceLabel(row.meters)}`;
+      marker.setAttribute('aria-label',marker.title);
+      marker.onclick = event => {
+        event.stopPropagation();
+        message.textContent = marker.title;
+        message.hidden = false;
+      };
+      content.append(marker);
+    }
+    const nav = document.createElement('nav');
+    for (const [label, change] of [['+',1],['−',-1]]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.onclick = event => {
+        event.stopPropagation();
+        basicMap.zoom = Math.min(18,Math.max(4,zoom + change));
+        draw();
+      };
+      nav.append(button);
+    }
+    const credits = document.createElement('small');
+    credits.className = 'credits';
+    credits.innerHTML = cartoCredit;
+    content.append(nav, credits, message);
+    panel.replaceChildren(content);
+    panel.onclick = event => {
+      const rect = panel.getBoundingClientRect();
+      const x = left + event.clientX - rect.left;
+      const y = top + event.clientY - rect.top;
+      const lng = ((x / size * 360) % 360 + 360) % 360 - 180;
+      const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / size))) * 180 / Math.PI;
+      selectPoint({lat,lng}, true);
+    };
+  }
+  new ResizeObserver(draw).observe(panel);
+  draw();
+}
+
+if (window.L) initializeMap();
+else initializeBasicMap();
+
+$('example').onclick = () => selectPoint({lat:14.308, lng:100.63}, true);
+for (const field of [$('lat'), $('lng')]) field.addEventListener('input', () => {
+  clearResults();
+  if (map && pin) { pin.remove(); pin = null; }
+  if (basicMap) { basicMap.point = null; basicMap.draw(); }
+});
+
+$('form').onsubmit = async event => {
+  event.preventDefault();
+  clearResults();
+  const origin = {lat:$('lat').valueAsNumber, lng:$('lng').valueAsNumber};
+  showPin(origin, true);
+  const request = new AbortController();
+  controller = request;
+  $('check').disabled = true;
+  $('status').textContent = 'กำลังคำนวณระยะทางขับรถ…';
+  try {
+    const selectedBranches = branches;
+    const distances = [];
+    for (let offset = 0; offset < selectedBranches.length; offset += 80) {
+      const batch = selectedBranches.slice(offset, offset + 80);
+      const points = [origin, ...batch].map(({lat, lng}) => `${lng},${lat}`).join(';');
+      const destinations = batch.map((_, index) => index + 1).join(';');
+      const url = `https://router.project-osrm.org/table/v1/driving/${points}?sources=0&destinations=${destinations}&annotations=distance`;
+      const start = Date.now();
+      const response = await fetch(url, {signal:AbortSignal.any([request.signal, AbortSignal.timeout(15000)])});
+      if (!response.ok) throw new Error('Routing service error');
+      const data = await response.json();
+      if (data.code !== 'Ok' || data.distances?.[0]?.length !== batch.length) throw new Error('Invalid distance matrix');
+      distances.push(...data.distances[0]);
+      if (offset + batch.length < selectedBranches.length) {
+        await new Promise(resolve => setTimeout(resolve, Math.max(0, 1050 - (Date.now() - start))));
+        if (request.signal.aborted) return;
+      }
+    }
+    if (controller !== request) return;
+    const rows = classify(selectedBranches, distances);
+    const summary = summarize(rows);
+    const nearest = rows.find(row => row.kind === 'nearest');
+    const nearestLabel = rows.some(row => row.meters === null) ? 'ใกล้ที่สุดจากสาขาที่คำนวณได้' : 'ใกล้ที่สุด';
+    $('status').textContent = summary;
+    $('results').replaceChildren(...rows.map(row => {
+      const item = document.createElement('li');
+      item.textContent = `${row.name} · ${distanceLabel(row.meters)}${row.kind === 'nearest' ? ` · ${nearestLabel}` : ''}`;
+      if (row.meters !== null) {
+        const link = document.createElement('a');
+        link.href = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(coordinate(origin))}&destination=${encodeURIComponent(coordinate(row))}&travelmode=driving`;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'ดูเส้นทาง';
+        item.append(' ', link);
+      }
+      return item;
+    }));
+    $('results').hidden = $('copy').hidden = false;
+    renderMarkers(rows, origin, true);
+    copiedText = [
+      'ชาพระนคร | ผลตรวจทำเลเบื้องต้น (ชุดข้อมูลทดสอบ)',
+      `พิกัด ${coordinate(origin)}`,
+      locationLink(origin),
+      nearest ? `สาขา${nearestLabel} ${nearest.name} · ${distanceLabel(nearest.meters)}` : 'ยังไม่ทราบสาขาที่ใกล้ที่สุด',
+      summary,
+      'การอนุมัติทำเลขึ้นอยู่กับทีมแฟรนไชส์'
+    ].join('\n');
+  } catch {
+    if (controller === request) $('status').textContent = 'คำนวณเส้นทางไม่ได้ในขณะนี้ กรุณาลองใหม่';
+  } finally {
+    if (controller === request) { controller = null; $('check').disabled = false; }
+  }
+};
+
+$('copy').onclick = async () => {
+  const text = copiedText;
+  try {
+    await navigator.clipboard.writeText(text);
+    if (text === copiedText) $('feedback').textContent = 'คัดลอกแล้ว นำไปวางในแชตเดิมได้เลย';
+  } catch {
+    if (text !== copiedText) return;
+    $('manual').value = text;
+    $('manual').hidden = false;
+    $('manual').select();
+    $('feedback').textContent = 'เลือกคัดลอกข้อความด้านล่าง';
+  }
+};
+</script>
+</body>
+</html>
