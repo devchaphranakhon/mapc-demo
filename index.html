@@ -41,8 +41,24 @@ ol{padding-left:22px}
 li{margin:9px 0}
 a{color:#732d24}
 #status{font-weight:700}
+#nearest{font-weight:700}
+#status:empty,#nearest:empty,#feedback:empty{display:none}
+#data-tools{border-top:1px solid #e6d9c9;margin-top:16px;padding-top:12px}
+#data-tools summary{cursor:pointer}
 [hidden]{display:none}
-@media(max-width:740px){main{grid-template-columns:1fr;padding:12px;gap:12px}section{padding:14px}.map-panel{grid-row:1}#map{height:38vh;min-height:245px}}
+@media(max-width:740px){
+  header{padding:12px 16px}
+  main{grid-template-columns:minmax(0,1fr);padding:8px;gap:8px}
+  section{padding:10px}
+  .map-panel{grid-row:1}
+  #map{height:clamp(220px,36svh,340px)}
+  .legend{font-size:12px;gap:5px 10px}
+  #form{display:flex;flex-direction:column}
+  #form .actions{order:-1;display:grid;grid-template-columns:1fr 1fr;margin:6px 0}
+  #form button,#copy{min-height:44px;padding:8px}
+  #copy{width:100%}
+  .coordinates{margin-top:8px}
+}
 .map-pin-shape{display:block;width:23px;height:23px;transform:rotate(-45deg);border:2px solid #fff;border-radius:50% 50% 50% 0;box-shadow:-2px 2px 5px #24201d5c;position:relative}
 .map-pin-shape::after{content:"";position:absolute;inset:6px;border-radius:50%;background:#fff}
 .leaflet-bottom .leaflet-control-zoom{margin-bottom:27px;border:0;border-radius:10px;overflow:hidden;box-shadow:0 2px 12px #25202042}
@@ -59,12 +75,6 @@ a{color:#732d24}
 <section aria-labelledby="check-title">
 <h2 id="check-title">เลือกทำเลใหม่</h2>
 <p>แตะแผนที่หรือกรอกพิกัด แล้วตรวจระยะทางขับรถถึงสาขาเดิม</p>
-<p id="source" class="note" role="status">ข้อมูลทดสอบจาก Firebase · 10 สาขา · รุ่นทดสอบแผนที่ 07</p>
-<div class="actions">
-<button id="download" type="button" class="secondary">ดาวน์โหลด JSON</button>
-</div>
-<label class="note">เปิดไฟล์ข้อมูลสาขาที่บันทึกไว้<input id="import" type="file" accept=".json,application/json"></label>
-<p class="note">เมื่อกดตรวจสอบ ระบบจะส่งพิกัดไปยังบริการเส้นทาง OSRM</p>
 <form id="form">
 <div class="coordinates">
 <label>ละติจูด<input id="lat" type="number" step="any" min="-85" max="85" required></label>
@@ -73,11 +83,19 @@ a{color:#732d24}
 <div class="actions"><button id="check">ตรวจสอบทำเล</button><button id="example" type="button" class="secondary">เลือกพิกัดตัวอย่าง</button></div>
 </form>
 <p id="status" role="status"></p>
-<ol id="results" hidden></ol>
+<p id="nearest"></p>
 <button id="copy" type="button" hidden>คัดลอกพิกัดและผลตรวจ</button>
 <p id="feedback" role="status"></p>
 <textarea id="manual" aria-label="ข้อความผลตรวจสำหรับคัดลอก" rows="7" readonly hidden></textarea>
+<ol id="results" hidden></ol>
+<p class="note">ระยะขับรถและสีหมุดคำนวณด้วย OSRM</p>
 <p class="note">ผลตรวจเบื้องต้น การอนุมัติทำเลขึ้นอยู่กับทีมแฟรนไชส์</p>
+<details id="data-tools" class="note">
+<summary>ข้อมูลและเครื่องมือทดสอบ</summary>
+<p id="source" role="status">ข้อมูลทดสอบจาก Firebase · 10 สาขา · รุ่นทดสอบแผนที่ 08</p>
+<div class="actions"><button id="download" type="button" class="secondary">ดาวน์โหลด JSON</button></div>
+<label>เปิดไฟล์ข้อมูลสาขาที่บันทึกไว้<input id="import" type="file" accept=".json,application/json"></label>
+</details>
 </section>
 <section class="map-panel" aria-labelledby="map-title">
 <h2 id="map-title">แผนที่สาขา</h2>
@@ -201,6 +219,7 @@ function clearResults() {
   $('results').hidden = $('copy').hidden = $('manual').hidden = true;
   $('check').disabled = false;
   $('status').textContent = $('feedback').textContent = '';
+  $('nearest').textContent = '';
   copiedText = '';
   renderMarkers(classify(branches, []));
 }
@@ -373,6 +392,7 @@ $('form').onsubmit = async event => {
     const nearest = rows.find(row => row.meters !== null);
     const nearestLabel = rows.some(row => row.meters === null) ? 'ใกล้ที่สุดจากสาขาที่คำนวณได้' : 'ใกล้ที่สุด';
     $('status').textContent = summary;
+    $('nearest').textContent = nearest ? `สาขา${nearestLabel} ${nearest.name} · ${distanceLabel(nearest.meters)}` : '';
     $('results').replaceChildren(...rows.map(row => {
       const item = document.createElement('li');
       item.textContent = `${row.name} · ${distanceLabel(row.meters)}${row === nearest ? ` · ${nearestLabel}` : ''}`;
@@ -381,7 +401,7 @@ $('form').onsubmit = async event => {
         link.href = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(coordinate(origin))}&destination=${encodeURIComponent(coordinate(row))}&travelmode=driving`;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = 'ดูเส้นทาง';
+        link.textContent = 'เปิดใน Google Maps';
         item.append(' ', link);
       }
       return item;
